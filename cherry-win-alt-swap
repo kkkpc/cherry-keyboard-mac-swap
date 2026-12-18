@@ -1,0 +1,33 @@
+#!/bin/bash
+# CHERRY 机械键盘 Win<->Alt 对调（设备级 hidutil，仅 VendorID 0x046A / ProductID 0x0077）
+# 幂等：已生效或设备不在线时静默退出，不产生任何输出
+# 入口即本脚本，shebang 直执行（登录项面板显示文件名 cherry-win-alt-swap）
+#
+# 卸载：
+#   launchctl bootout gui/$(id -u)/com.benm1.cherry-win-alt-swap
+#   rm ~/Library/LaunchAgents/com.benm1.cherry-win-alt-swap.plist
+#   rm ~/.local/bin/cherry-win-alt-swap
+#   hidutil property --matching '{"VendorID":0x046A,"ProductID":0x0077}' --set '{"UserKeyMapping":[]}'
+
+HIDUTIL=/usr/bin/hidutil
+MATCH='{"VendorID":0x046A,"ProductID":0x0077}'
+MAP='{"UserKeyMapping":[
+  {"HIDKeyboardModifierMappingSrc":0x7000000E3,"HIDKeyboardModifierMappingDst":0x7000000E2},
+  {"HIDKeyboardModifierMappingSrc":0x7000000E2,"HIDKeyboardModifierMappingDst":0x7000000E3},
+  {"HIDKeyboardModifierMappingSrc":0x7000000E7,"HIDKeyboardModifierMappingDst":0x7000000E6},
+  {"HIDKeyboardModifierMappingSrc":0x7000000E6,"HIDKeyboardModifierMappingDst":0x7000000E7}
+]}'
+
+# 1. 设备不在线 -> 直接退出
+if ! "$HIDUTIL" list --matching "$MATCH" 2>/dev/null | grep -q '0x46a'; then
+    exit 0
+fi
+
+# 2. 已写入全部 8 条规则 -> 幂等退出，避免每轮重复写
+count=$("$HIDUTIL" property --matching "$MATCH" --get "UserKeyMapping" 2>/dev/null | grep -c 'HIDKeyboardModifierMappingSrc')
+if [ "$count" -ge 8 ]; then
+    exit 0
+fi
+
+# 3. 写入设备级映射
+"$HIDUTIL" property --matching "$MATCH" --set "$MAP" >/dev/null 2>&1
