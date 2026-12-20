@@ -100,6 +100,45 @@ hidutil list --matching '{"PrimaryUsagePage":1,"PrimaryUsage":6}'
 
 找到你键盘的 `VendorID` / `ProductID`，修改 `cherry-win-alt-swap` 里的 `MATCH` 变量即可。
 
+## 故障排查：快捷键突然失效
+
+**先查键盘固件锁，再查系统映射。** 这是最容易踩的坑。
+
+### CHERRY 键盘的 Win 键锁（Game Mode）
+
+CHERRY 官方 FAQ 说明：
+
+> 按住 **FN** 后单击 **F9**，开启/锁定 Windows 系统组合键功能，例如：**Windows 键**/菜单键/ALT+F4/ALT+TAB/CTRL+ALT+DEL/ALT GR+TAB
+
+**误触 `Fn + F9` 会在键盘固件层直接把 Win 键静音**，源事件根本不发给 macOS。此时 `hidutil --get` 读到的映射属性完全正常，但按键毫无反应——系统侧查不出任何问题。
+
+| 功能 | 组合 |
+|---|---|
+| **Win 键锁 / 解锁** | `Fn + F9`（单击切换） |
+| F1~F12 功能锁 | `Ctrl + Fn`（单击切换） |
+| 恢复出厂设置 | `Fn + Pause` 长按；或底盖小孔长按 |
+| MX-LP 2.1/6.1 系列恢复出厂 | `Fn + Backspace` 长按 5 秒 |
+
+### 排查顺序
+
+1. **按 `Fn + F9` 解锁**，再试 Win 键
+2. 检查映射属性（见「验证」）
+3. 属性正常、`Fn+F9` 也无效 → 用 CGEventTap 抓实际按键事件，区分：
+   - **抓不到事件** → 键盘固件层问题（继续找锁键）
+   - **抓到事件但修饰键没变** → 系统映射层问题
+
+### 关键认知
+
+**`hidutil --get` 读到的属性存在 ≠ 运行时生效。**
+
+`UserKeyMapping` 是配置属性，HID 栈可能缓存旧状态（睡眠唤醒、USB 重新枚举等都会触发）。本脚本的幂等逻辑是「读到 8 条就跳过」，极端情况下会卡在「属性正常但按键无效」。遇到这种情况，清空再重写：
+
+```bash
+hidutil property --matching '{"VendorID":0x046A,"ProductID":0x0077}' --set '{"UserKeyMapping":[]}'
+```
+
+然后等 LaunchAgent 在 15 秒内自动重放，或手动执行一次 `~/.local/bin/cherry-win-alt-swap`。
+
 ## 已知限制
 
 - LaunchAgent 每 15 秒轮询一次，插上键盘后最多 15 秒生效
